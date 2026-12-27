@@ -98,9 +98,23 @@ const linkStyle: CSSProperties = {
   alignSelf: "flex-start",
 };
 
+function sameWords(a: string, b: string): boolean {
+  return a.trim().split(/\s+/).join(" ") === b.trim().split(/\s+/).join(" ");
+}
+
 /** The block's words with what the change removes and adds marked in place. */
 function DiffWords({ excerpt }: { excerpt: CmsPageExcerpt }): ReactNode {
-  const segments = wordDiff(excerpt.published, excerpt.proposed);
+  const { published, proposed } = excerpt;
+  // A link or formatting change can leave every word intact.
+  if (sameWords(published, proposed)) {
+    return (
+      <>
+        <del style={delStyle}>{published}</del>{" "}
+        <ins style={insStyle}>{proposed}</ins>
+      </>
+    );
+  }
+  const segments = wordDiff(published, proposed);
   return segments.map((segment, index) => {
     if (segment.op === "same") return <span key={index}>{segment.text}</span>;
     const core = segment.text.trimEnd();
