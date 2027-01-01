@@ -23,9 +23,8 @@ export const CMS_PAGE_MAX_EXCERPTS = 200;
 export type CmsPageSystem = "wordpress" | "drupal";
 export type CmsPageExcerptKind = "heading" | "paragraph" | "list-item";
 
-/** One changed block of the page, in page order. The parser refuses a block
- * whose two sides hold the same words, and consecutive blocks of one region
- * whose positions do not rise; the order of the regions is the agent's. */
+/** A changed block has words on at least one side. Positions rise within
+ * consecutive blocks of one region. The agent orders the regions. */
 export interface CmsPageExcerpt {
   /** The field the block lives in: title, content, excerpt, body, summary… */
   region: string;
@@ -150,10 +149,6 @@ export function identityAddress(value: unknown): string | null {
   return admitted;
 }
 
-function sameWords(a: string, b: string): boolean {
-  return a.trim().split(/\s+/).join(" ") === b.trim().split(/\s+/).join(" ");
-}
-
 function parseExcerpt(value: unknown): CmsPageExcerpt | null {
   if (!isRecord(value)) return null;
   const { region, position, kind, level, published, proposed } = value;
@@ -161,8 +156,7 @@ function parseExcerpt(value: unknown): CmsPageExcerpt | null {
   if (typeof position !== "number" || !Number.isInteger(position) || position < 0) return null;
   if (typeof kind !== "string" || !KINDS.includes(kind)) return null;
   if (typeof published !== "string" || typeof proposed !== "string") return null;
-  // A block whose two sides hold the same words, whitespace aside, is no change.
-  if (sameWords(published, proposed)) return null;
+  if (!published.trim() && !proposed.trim()) return null;
   let headingLevel: number | null = null;
   if (kind === "heading") {
     if (level === undefined) headingLevel = 2;
@@ -343,9 +337,8 @@ function pushSame(runs: Run[], published: string, proposed: string): void {
  * segments the proposed words. Whitespace is not compared: a shared word
  * carries the spacing pushSame gives it, so where the two sides space it
  * differently (a leading space only one side has, or two different runs after
- * it) one side's spacing is not read back exactly. The words both sides open
- * and close with are matched first, so an unchanged text is always drawn
- * unchanged. When fewer than half of the proposed words survive the change,
+ * it) one side's spacing is not read back exactly. Shared opening and closing
+ * words are matched first. When fewer than half of the proposed words survive the change,
  * the block is shown as removed whole and added whole, which is how a
  * rewritten heading reads.
  */

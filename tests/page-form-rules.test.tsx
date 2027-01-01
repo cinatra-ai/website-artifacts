@@ -242,15 +242,62 @@ describe("a browser resolves an address against the reviewer's page, so only a t
 describe("the form carries only changed excerpts, in page order within a region", () => {
   const malformed = { ok: false, reason: "malformed" };
 
-  it("names a form with an excerpt whose two sides hold the same words as malformed", () => {
-    for (const [published, proposed] of [
-      ["same", "same"],
-      ["", ""],
-      ["Same words here.", "Same  words\nhere. "],
-    ]) {
-      const form = withExcerpts([paragraph("content", 2, "Before.", "After."), paragraph("content", 4, published, proposed)]);
-      expect(parseCmsPage(text(form)), JSON.stringify([published, proposed])).toEqual(malformed);
-      expect(detail(form)).toContain('data-cms-detail-floor="content-not-page"');
+  const page = {
+    title: "Moon garden",
+    address: "https://example.org/garden",
+    cmsAddress: "https://example.org/wp-admin/post.php?post=8&action=edit",
+  };
+  const changed = paragraph("content", 2, "The gate opens early.", "The gate opens late.");
+
+  function marks(html: string) {
+    return Array.from(html.matchAll(/<(del|ins)\b[^>]*>([^<]*)<\/\1>/g), (match) => [match[1], match[2]]);
+  }
+
+  it.each([
+    ["paragraph", "The gate opens.", "The gate opens."],
+    ["heading", "Moon garden", "Moon garden"],
+    ["list-item", "Silver fern", "Silver fern"],
+    ["paragraph", "Same words here.", " Same  words\nhere. "],
+  ])("marks both sides of a %s with equal words (%s)", (kind, published, proposed) => {
+    const form = { ...withExcerpts([{ ...paragraph("content", 0, published, proposed), kind }]), page };
+    expect(parseCmsPage(text(form)).ok).toBe(true);
+    const html = detail(form);
+    expect(html).toContain(`data-cms-excerpt="${kind}"`);
+    expect(marks(html)).toEqual([["del", published], ["ins", proposed]]);
+  });
+
+  for (const fixture of PAGE_FORMS) {
+    it(`draws a word edit and a link target change together on a ${fixture.system} page`, () => {
+      const wordpress = fixture.system === "wordpress";
+      const region = wordpress ? "content" : "body";
+      const cmsAddress = wordpress ? page.cmsAddress : "https://example.org/node/8/edit";
+      const edit = { ...changed, region };
+      const alone = { ...withPage(fixture, { ...page, cmsAddress }), excerpts: [edit] };
+      // The form carries only the link label.
+      const link = paragraph(region, 3, "Garden map", "Garden map");
+      const together = { ...alone, excerpts: [edit, link] };
+      expect(parseCmsPage(text(together)).ok).toBe(true);
+      const html = detail(together);
+      const first = detail(alone).match(/<p\b[^>]*data-cms-excerpt="paragraph"[^>]*>.*?<\/p>/s);
+      expect(first).not.toBeNull();
+      expect(html).toContain(first![0]);
+      expect(marks(html)).toEqual([
+        ["del", "early."],
+        ["ins", "late."],
+        ["del", "Garden map"],
+        ["ins", "Garden map"],
+      ]);
+    });
+  }
+
+  it("refuses the whole form when neither side of an excerpt has words", () => {
+    for (const [published, proposed] of [["", ""], [" \t", "\n "], ["", " "]]) {
+      const blank = paragraph("content", 4, published, proposed);
+      for (const excerpts of [[blank], [changed, blank]]) {
+        const form = { ...withExcerpts(excerpts), page };
+        expect(parseCmsPage(text(form)), text(excerpts)).toEqual(malformed);
+        expect(detail(form)).toContain('data-cms-detail-floor="content-not-page"');
+      }
     }
   });
 
